@@ -97,6 +97,13 @@ MCP_DECISION_BRIEF_FIELDS = frozenset({"decision_id", "router", "reason"})
 """The fields a brief decision keeps: the full record is about a third of a typical result, and an agent re-reads it
 on every later turn."""
 
+ENV_MCP_PAGE_VIEW = "WEB_ROUTER_MCP_PAGE_VIEW"
+"""What a ``web_run`` read of one long page shows first: ``relevant`` (the default: its opening and the parts that
+match the prompt) or ``start`` (its first characters, as ``extract`` shows it)."""
+
+MCP_PAGE_VIEW_RELEVANT = "relevant"
+MCP_PAGE_VIEW_START = "start"
+
 MCP_PROFILE_ALLOWLIST = "allowlist"
 """What the capabilities resource names as the profile when ``WEB_ROUTER_MCP_TOOLS`` chose the tools instead."""
 
@@ -115,6 +122,7 @@ MCP_ENV_SWITCHES: dict[str, tuple[tuple[str, ...], str]] = {
     ENV_MCP_PRIVATE_URLS: ((MCP_PRIVATE_URLS_ON, MCP_PRIVATE_URLS_OFF), MCP_PRIVATE_URLS_DEFAULT),
     ENV_MCP_PROFILE: ((MCP_PROFILE_SLIM, MCP_PROFILE_FULL), MCP_PROFILE_SLIM),
     ENV_MCP_DECISION: ((MCP_DECISION_BRIEF, MCP_DECISION_FULL), MCP_DECISION_BRIEF),
+    ENV_MCP_PAGE_VIEW: ((MCP_PAGE_VIEW_RELEVANT, MCP_PAGE_VIEW_START), MCP_PAGE_VIEW_RELEVANT),
 }
 """Each switch's accepted values and its default, the safer or leaner setting. Unset or blank is the default."""
 

@@ -29,7 +29,9 @@ from web_router.constants import (
     MCP_HANDLE_LIMIT,
     MCP_HANDLE_TEMPLATE,
     MCP_MAX_RESPONSE_CHARS,
+    MCP_TRUNCATION_MARKER,
 )
+from web_router.constants_fetch_raw import MCP_MSG_CONTINUE_TEXT, MCP_MSG_TEXT_PAGES, MCP_TEXT_PAGE_HEADER
 from web_router.constants_mcp_context import MCP_BUDGET_FACTOR_BY_TOOL, MCP_EMPTY_VALUES, MCP_RESEARCH_ANSWER_SHARE
 from web_router.mcp.redaction import redact as redact  # re-exported: callers import it from here
 from web_router.mcp.redaction import redaction_note as redaction_note
@@ -102,6 +104,11 @@ class Record:
     job: ResearchJob | BrowseJob | None = None
     pages: Any = field(default=None, repr=False, compare=False)
     """``fetch_raw``'s masked JSON of ``raw``, kept while it is read in pages (:mod:`web_router.mcp.raw_tool`)."""
+    text: str | None = None
+    """A read page's full text, credentials masked, which ``fetch_raw`` pages in place of the raw payload; ``None``
+    for other calls."""
+    text_stamp: int | None = field(default=None, repr=False, compare=False)
+    """:func:`~web_router.mcp.masking.configured_stamp` when ``text`` was masked."""
 
 
 class HandleStore:
@@ -116,10 +123,13 @@ class HandleStore:
         self._records: OrderedDict[str, Record] = OrderedDict()
         self._issued = 0
 
-    def add(self, tool: str, *, raw: Any = None, job: ResearchJob | BrowseJob | None = None) -> Record:
+    def add(
+        self, tool: str, *, raw: Any = None, job: ResearchJob | BrowseJob | None = None, text: str | None = None
+    ) -> Record:
         """Store what a call left behind and return the record, handle included."""
         self._issued += 1
-        record = Record(handle=MCP_HANDLE_TEMPLATE.format(tool=tool, number=self._issued), tool=tool, raw=raw, job=job)
+        handle = MCP_HANDLE_TEMPLATE.format(tool=tool, number=self._issued)
+        record = Record(handle=handle, tool=tool, raw=raw, job=job, text=text)
         self._records[record.handle] = record
         while len(self._records) > self.limit:
             self._records.popitem(last=False)
@@ -174,8 +184,11 @@ def shape_search(response: SearchResponse, handle: str, *, budget: int) -> dict[
     return _fit(payload, results, ("content",), handle=handle, budget=budget, shortened=shortened, main=False)
 
 
-def shape_extract(response: ExtractResponse, handle: str, *, budget: int) -> dict[str, Any]:
-    """An extract response, cut to fit. Failures are kept whole -- they are short and they matter."""
+def shape_extract(response: ExtractResponse, handle: str, *, budget: int, note: str = "") -> dict[str, Any]:
+    """An extract response, cut to fit. Failures are kept whole -- they are short and they matter.
+
+    ``note`` is said of the read itself, cut or not, and counts against the budget.
+    """
     documents = [
         compact(
             {
@@ -198,7 +211,25 @@ def shape_extract(response: ExtractResponse, handle: str, *, budget: int) -> dic
             **cost_fields(response),
         }
     )
-    return _fit(payload, documents, ("content",), handle=handle, budget=budget)
+    single = len(documents) == 1
+
+    def cut_note(dropped: str) -> str:
+        return _continue_note(documents[0]) if single else MCP_MSG_TEXT_PAGES.format(dropped=dropped)
+
+    return _fit(payload, documents, ("content",), handle=handle, budget=budget, extra_note=note, cut_note=cut_note)
+
+
+def document_text(response: ExtractResponse) -> str:
+    """The text ``fetch_raw`` pages for a read: one page's content as it is, several joined under their URLs."""
+    if len(response.documents) == 1:
+        return response.documents[0].content
+    return "\n\n".join(MCP_TEXT_PAGE_HEADER.format(url=d.url, content=d.content) for d in response.documents)
+
+
+def _continue_note(kept: dict[str, Any]) -> str:
+    """Where a cut single page's text stopped."""
+    shown = kept.get("content", "").removesuffix(MCP_TRUNCATION_MARKER)
+    return MCP_MSG_CONTINUE_TEXT.format(offset=len(shown))
 
 
 def _cut_answer(text: str | None, budget: int, share: float = MCP_ANSWER_SHARE) -> str | None:
