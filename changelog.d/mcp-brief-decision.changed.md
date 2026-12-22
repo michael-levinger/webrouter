@@ -1,0 +1,1 @@
+**Breaking (MCP):** `web_run` results carry only `decision_id`, `router` and `reason` under `decision`; every other field of the record (`ran`, `dropped`, `offered`, `estimated_cost_usd` and the rest) is gone from them by default, which cuts the tokens an agent re-reads. `dry_run` still returns the whole record; `WEB_ROUTER_MCP_DECISION=full` restores it on every run.
